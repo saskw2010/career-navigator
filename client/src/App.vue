@@ -102,6 +102,49 @@ const visibleJobs = computed(() =>
   }),
 );
 
+const profileRole = ref("");
+const profileSkills = ref("Vue, TypeScript, SQL, تحليل البيانات");
+const matchingGenerated = ref(false);
+const coachAnswer = ref("");
+
+const skillTokens = computed(() =>
+  profileSkills.value
+    .split(/[,،\n]+/)
+    .map((skill) => skill.trim().toLowerCase())
+    .filter(Boolean),
+);
+
+const smartMatches = computed(() => {
+  const wanted = skillTokens.value;
+  return jobs
+    .map((job) => {
+      const jobSkills = job.tags.map((tag) => tag.toLowerCase());
+      const matchedSkills = wanted.filter((skill) => jobSkills.some((tag) => tag.includes(skill) || skill.includes(tag)));
+      const missingSkills = job.tags.filter((tag) => !matchedSkills.some((skill) => tag.toLowerCase().includes(skill) || skill.includes(tag.toLowerCase())));
+      const intelligentMatch = wanted.length
+        ? Math.min(98, Math.round(job.match * 0.62 + (matchedSkills.length / Math.max(jobSkills.length, 1)) * 38))
+        : job.match;
+      return { ...job, intelligentMatch, matchedSkills, missingSkills };
+    })
+    .sort((a, b) => b.intelligentMatch - a.intelligentMatch);
+});
+
+const profileProgress = computed(() => Math.min(100, 40 + (profileRole.value.trim() ? 18 : 0) + Math.min(42, skillTokens.value.length * 8)));
+
+function runMatching() {
+  matchingGenerated.value = true;
+  notify("تم تحديث توصياتك بناءً على مهاراتك الحالية.");
+}
+
+function askArabicCoach() {
+  if (!profileRole.value.trim()) {
+    coachAnswer.value = "اكتب الدور المستهدف أولاً، وسأقترح لك خطوة عملية مناسبة.";
+    return;
+  }
+  const top = smartMatches.value[0];
+  coachAnswer.value = `للوصول إلى ${profileRole.value}، ابدأ بفرصة ${top.title} في ${top.company}. ركّز على عرض مشروع عملي يثبت مهارة ${top.missingSkills[0] || "التواصل واتخاذ القرار"} خلال الأسبوع القادم.`;
+}
+
 function toggleSaved(id: number) {
   savedJobs.value = savedJobs.value.includes(id)
     ? savedJobs.value.filter((jobId) => jobId !== id)
@@ -132,6 +175,7 @@ function scrollToSection(id: string) {
 
       <nav class="desktop-nav" aria-label="التنقل الرئيسي">
         <button @click="scrollToSection('jobs')">الفرص</button>
+        <button @click="scrollToSection('dashboard')">لوحتي</button>
         <button @click="scrollToSection('path')">المسار المهني</button>
         <button @click="scrollToSection('insights')">رؤى السوق</button>
         <button @click="scrollToSection('how')">كيف يعمل</button>
@@ -144,6 +188,7 @@ function scrollToSection(id: string) {
       </div>
       <nav v-if="mobileNavOpen" class="mobile-nav" aria-label="التنقل على الهاتف">
         <button @click="scrollToSection('jobs')">الفرص</button>
+        <button @click="scrollToSection('dashboard')">لوحتي</button>
         <button @click="scrollToSection('path')">المسار المهني</button>
         <button @click="scrollToSection('insights')">رؤى السوق</button>
         <button @click="scrollToSection('how')">كيف يعمل</button>
@@ -187,6 +232,27 @@ function scrollToSection(id: string) {
         <div><small>متوسط التطابق</small><strong class="teal">86%</strong></div>
         <div><small>خطوتك التالية</small><strong>حدّث نبذتك المهنية</strong></div>
         <button @click="scrollToSection('path')">اعرف لماذا <span>←</span></button>
+      </section>
+
+      <section id="dashboard" class="career-dashboard section-wrap">
+        <div class="section-heading compact-heading"><div><span class="eyebrow"><i></i> لوحة قرارك المهني</span><h2>اجعل بياناتك<br />تعمل <em>لصالحك.</em></h2></div><p>مطابقة أولية محلية تشرح سبب التوصية، وتمنحك خطوة عملية بدلاً من قائمة وظائف صامتة.</p></div>
+        <div class="dashboard-grid">
+          <article class="profile-panel">
+            <div class="panel-head"><span>ملفك المهني</span><b>{{ profileProgress }}% جاهزية</b></div>
+            <div class="progress-track"><i :style="{ width: `${profileProgress}%` }"></i></div>
+            <label>الدور المستهدف<input v-model="profileRole" type="text" placeholder="مثال: محلل بيانات أول" /></label>
+            <label>مهاراتك الحالية<textarea v-model="profileSkills" rows="4" placeholder="اكتب المهارات مفصولة بفواصل"></textarea></label>
+            <div class="dashboard-actions"><button class="primary-button" @click="runMatching">حلّل فرصي <span>↗</span></button><button class="text-action" @click="askArabicCoach">اسأل المدرب العربي</button></div>
+            <p v-if="coachAnswer" class="coach-answer">{{ coachAnswer }}</p>
+          </article>
+          <article class="match-panel">
+            <div class="panel-head"><span>التوصيات الذكية</span><small>تحليل محلي قابل للمراجعة</small></div>
+            <div v-if="matchingGenerated" class="smart-match-list">
+              <div v-for="job in smartMatches.slice(0, 3)" :key="job.id" class="smart-match-item"><div class="smart-match-score" :style="{ '--score-color': job.accent }"><strong>{{ job.intelligentMatch }}%</strong><small>تطابق</small></div><div><h3>{{ job.title }}</h3><p>{{ job.company }} · {{ job.location }}</p><div class="match-reason"><span v-for="skill in job.matchedSkills.slice(0, 2)" :key="skill">✓ {{ skill }}</span><span v-if="job.missingSkills.length" class="missing">+ {{ job.missingSkills[0] }}</span></div></div></div>
+            </div>
+            <div v-else class="dashboard-empty"><span>✦</span><h3>أدخل مهاراتك لنبدأ</h3><p>سيظهر هنا ترتيب أولي للفرص مع فجوة المهارات التي تستحق اهتمامك.</p></div>
+          </article>
+        </div>
       </section>
 
       <section id="jobs" class="opportunities section-wrap">
